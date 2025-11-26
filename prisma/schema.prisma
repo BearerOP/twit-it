@@ -1,0 +1,215 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// User model for authentication
+model User {
+  id            String    @id @default(cuid())
+  email         String    @unique
+  name          String?
+  twitterHandle String?
+  twitterId     String?   @unique
+  timezone      String    @default("UTC")
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  
+  // Relations
+  tweets        Tweet[]
+  schedules     Schedule[]
+  settings      UserSettings?
+  apiKeys       ApiKey[]
+}
+
+// Tweet model
+model Tweet {
+  id              String      @id @default(cuid())
+  content         String
+  status          TweetStatus @default(DRAFT)
+  tone            TweetTone   @default(INFORMATIVE)
+  topic           String
+  hashtags        String[]
+  engagementScore Float       @default(0)
+  
+  // Scheduling
+  scheduledFor    DateTime?
+  postedAt        DateTime?
+  twitterTweetId  String?     @unique
+  
+  // Thread support
+  threadId        String?
+  threadPosition  Int?
+  thread          Thread?     @relation(fields: [threadId], references: [id])
+  
+  // Source tracking
+  sourceTrendId   String?
+  sourceTrend     Trend?      @relation(fields: [sourceTrendId], references: [id])
+  sourceUrl       String?
+  
+  // Relations
+  userId          String
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  analytics       TweetAnalytics?
+  
+  createdAt       DateTime    @default(now())
+  updatedAt       DateTime    @updatedAt
+  
+  @@index([userId, status])
+  @@index([scheduledFor])
+}
+
+// Thread model for tweet threads
+model Thread {
+  id        String   @id @default(cuid())
+  title     String?
+  tweets    Tweet[]
+  createdAt DateTime @default(now())
+}
+
+// Trend model for storing discovered trends
+model Trend {
+  id            String        @id @default(cuid())
+  topic         String
+  description   String
+  source        TrendSource
+  sourceUrl     String
+  trendScore    Float
+  category      TechCategory
+  relatedTopics String[]
+  
+  // Generated tweets from this trend
+  tweets        Tweet[]
+  
+  fetchedAt     DateTime      @default(now())
+  expiresAt     DateTime
+  
+  @@index([category])
+  @@index([trendScore])
+}
+
+// Schedule model for posting schedules
+model Schedule {
+  id              String         @id @default(cuid())
+  name            String
+  isDefault       Boolean        @default(false)
+  tweetsPerDay    Int            @default(5)
+  
+  userId          String
+  user            User           @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  slots           ScheduleSlot[]
+  
+  createdAt       DateTime       @default(now())
+  updatedAt       DateTime       @updatedAt
+  
+  @@index([userId])
+}
+
+// Individual schedule slots
+model ScheduleSlot {
+  id                   String   @id @default(cuid())
+  dayOfWeek            Int      // 0-6 (Monday-Sunday)
+  hour                 Int      // 0-23
+  minute               Int      @default(0)
+  isActive             Boolean  @default(true)
+  engagementMultiplier Float    @default(1.0)
+  
+  scheduleId           String
+  schedule             Schedule @relation(fields: [scheduleId], references: [id], onDelete: Cascade)
+  
+  @@unique([scheduleId, dayOfWeek, hour, minute])
+}
+
+// Tweet analytics
+model TweetAnalytics {
+  id            String   @id @default(cuid())
+  impressions   Int      @default(0)
+  engagements   Int      @default(0)
+  likes         Int      @default(0)
+  retweets      Int      @default(0)
+  replies       Int      @default(0)
+  profileClicks Int      @default(0)
+  linkClicks    Int      @default(0)
+  
+  tweetId       String   @unique
+  tweet         Tweet    @relation(fields: [tweetId], references: [id], onDelete: Cascade)
+  
+  fetchedAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+}
+
+// User settings
+model UserSettings {
+  id              String      @id @default(cuid())
+  preferredTones  TweetTone[]
+  excludedTopics  String[]
+  includeHashtags Boolean     @default(true)
+  maxHashtags     Int         @default(3)
+  autoApprove     Boolean     @default(false)
+  dailyTweetTarget Int        @default(5)
+  
+  userId          String      @unique
+  user            User        @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  updatedAt       DateTime    @updatedAt
+}
+
+// API Keys for external services
+model ApiKey {
+  id        String   @id @default(cuid())
+  service   String   // 'twitter', 'openai', 'anthropic'
+  key       String   // encrypted
+  isActive  Boolean  @default(true)
+  
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  
+  @@unique([userId, service])
+}
+
+// Enums
+enum TweetStatus {
+  DRAFT
+  APPROVED
+  SCHEDULED
+  POSTED
+  FAILED
+}
+
+enum TweetTone {
+  INFORMATIVE
+  WITTY
+  THOUGHT_LEADER
+  CONTROVERSIAL
+  EDUCATIONAL
+}
+
+enum TrendSource {
+  TWITTER
+  HACKERNEWS
+  PRODUCTHUNT
+  GITHUB
+  TECHCRUNCH
+  REDDIT
+}
+
+enum TechCategory {
+  AI_ML
+  WEB_DEV
+  MOBILE
+  BLOCKCHAIN
+  DEVOPS
+  SECURITY
+  STARTUP
+  GENERAL
+}
